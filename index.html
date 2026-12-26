@@ -1,19 +1,29 @@
 const encoder = new TextEncoder();
 
-function buildCorsHeaders(env) {
-  const origin = String(env.ALLOWED_ORIGIN || 'https://muhtasamwaleed-cmd.github.io');
+function getAllowedOrigins(env) {
+  const raw = String(env.ALLOWED_ORIGIN || 'https://muhtasamwaleed-cmd.github.io');
+  return raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function buildCorsHeaders(request, env) {
+  const origin = request.headers.get('Origin') || '';
+  const allowed = getAllowedOrigins(env);
+  const allowOrigin = allowed.includes(origin) ? origin : allowed[0] || 'https://muhtasamwaleed-cmd.github.io';
   return {
-    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Origin': allowOrigin,
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Allow-Headers': 'Content-Type, X-Telegram-Init-Data, Authorization',
     'Vary': 'Origin',
   };
 }
 
-function json(env, data, status = 200) {
+function json(request, env, data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { ...buildCorsHeaders(env), 'Content-Type': 'application/json' },
+    headers: { ...buildCorsHeaders(request, env), 'Content-Type': 'application/json' },
   });
 }
 
@@ -91,11 +101,11 @@ function getConfig(env) {
     network: String(env.NETWORK || 'TON'),
     splitUser,
     splitApp,
-    grossSatsPerAd: Number(env.GROSS_SATS_PER_AD ?? 10),
-    gasFeeSats: Number(env.GAS_FEE_SATS ?? 20),
-    satsPerTon: Number(env.SATS_PER_TON ?? 100000),
-    cooldownSec: Number(env.COOLDOWN_SEC ?? 25),
-    maxAuthAgeSec: Number(env.MAX_AUTH_AGE_SEC ?? 86400),
+    grossSatsPerAd: Math.max(0, Math.floor(Number(env.GROSS_SATS_PER_AD ?? 10))),
+    gasFeeSats: Math.max(0, Math.floor(Number(env.GAS_FEE_SATS ?? 20))),
+    satsPerTon: Math.max(1, Number(env.SATS_PER_TON ?? 100000)),
+    cooldownSec: Math.max(0, Number(env.COOLDOWN_SEC ?? 25)),
+    maxAuthAgeSec: Math.max(60, Number(env.MAX_AUTH_AGE_SEC ?? 86400)),
   };
 }
 
@@ -128,25 +138,28 @@ async function notifyAdmin(env, text) {
 export default {
   async fetch(request, env) {
     if (request.method === 'OPTIONS') {
-      return new Response(null, { status: 204, headers: buildCorsHeaders(env) });
+      return new Response(null, { status: 204, headers: buildCorsHeaders(request, env) });
     }
 
     const url = new URL(request.url);
     const cfg = getConfig(env);
 
     try {
+      if (!env.SATS_KV) {
+        return json(request, env, { ok: false, error: 'KV binding missing' }, 500);
+      }
+
       const initData =
         request.headers.get('X-Telegram-Init-Data') ||
-        url.searchParams.get('initData') ||
-        '';
+        (request.method === 'GET' ? url.searchParams.get('initData') || '' : '');
       const auth = await verifyTelegramInitData(initData, env.BOT_TOKEN, cfg.maxAuthAgeSec);
       if (!auth) {
-        return json(env, { ok: false, error: 'Unauthorized initData' }, 401);
+        return json(request, env, { ok: false, error: 'Unauthorized initData' }, 401);
       }
 
       if (request.method === 'GET' && url.pathname === '/state') {
         const state = await getUserState(env, auth.userId);
-        return json(env, {
+        return json(request, env, {
           ok: true,
           network: cfg.network,
           split: { user: cfg.splitUser, app: cfg.splitApp },
@@ -160,19 +173,18 @@ export default {
         const body = await request.json();
         const attemptId = String(body.attemptId || '').trim();
         if (!body.completed || attemptId.length < 8 || attemptId.length > 80) {
-          return json(env, { ok: false, error: 'Invalid ad proof' }, 400);
+          return json(request, env, { ok: false, error: 'Invalid ad proof' }, 400);
         }
 
         const lockKey = `adlock:${auth.userId}:${attemptId}`;
-        const existingLock = await env.SATS_KV.get(lockKey);
-        if (existingLock) {
-          return json(env, { ok: false, error: 'Duplicate reward claim' }, 409);
+        if (await env.SATS_KV.get(lockKey)) {
+          return json(request, env, { ok: false, error: 'Duplicate reward claim' }, 409);
         }
 
         const state = await getUserState(env, auth.userId);
         const now = Date.now();
         if (now - state.lastAdAt < cfg.cooldownSec * 1000) {
-          return json(env, { ok: false, error: 'Cooldown active' }, 429);
+          return json(request, env, { ok: false, error: 'Cooldown active' }, 429);
         }
 
         await env.SATS_KV.put(lockKey, '1', { expirationTtl: 3600 });
@@ -187,7 +199,7 @@ export default {
         state.lastAdAt = now;
         await saveUserState(env, state);
 
-        return json(env, {
+        return json(request, env, {
           ok: true,
           credited: { userSats: userShare, appSats: appShare },
           state,
@@ -200,18 +212,18 @@ export default {
         const amountSats = Math.floor(Number(body.amountSats || 0));
 
         if (!isValidTonAddress(address) || amountSats <= cfg.gasFeeSats) {
-          return json(env, { ok: false, error: 'Invalid withdraw request' }, 400);
+          return json(request, env, { ok: false, error: 'Invalid withdraw request' }, 400);
         }
 
         const wdLockKey = `wdlock:${auth.userId}`;
         if (await env.SATS_KV.get(wdLockKey)) {
-          return json(env, { ok: false, error: 'Withdraw in progress' }, 429);
+          return json(request, env, { ok: false, error: 'Withdraw in progress' }, 429);
         }
         await env.SATS_KV.put(wdLockKey, '1', { expirationTtl: 15 });
 
         const state = await getUserState(env, auth.userId);
         if (state.userSats < amountSats) {
-          return json(env, { ok: false, error: 'Insufficient balance' }, 400);
+          return json(request, env, { ok: false, error: 'Insufficient balance' }, 400);
         }
 
         const netSats = amountSats - cfg.gasFeeSats;
@@ -249,12 +261,12 @@ export default {
           ].join('\n')
         );
 
-        return json(env, { ok: true, withdraw: record, state });
+        return json(request, env, { ok: true, withdraw: record, state });
       }
 
-      return json(env, { ok: false, error: 'Not found' }, 404);
+      return json(request, env, { ok: false, error: 'Not found' }, 404);
     } catch {
-      return json(env, { ok: false, error: 'Server error' }, 500);
+      return json(request, env, { ok: false, error: 'Server error' }, 500);
     }
   },
 };
