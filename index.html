@@ -1,68 +1,260 @@
+const encoder = new TextEncoder();
+
+function buildCorsHeaders(env) {
+  const origin = String(env.ALLOWED_ORIGIN || 'https://muhtasamwaleed-cmd.github.io');
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Vary': 'Origin',
+  };
+}
+
+function json(env, data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { ...buildCorsHeaders(env), 'Content-Type': 'application/json' },
+  });
+}
+
+function timingSafeEqualHex(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+async function hmacSha256Raw(keyBytes, dataStr) {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    keyBytes,
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, encoder.encode(dataStr));
+  return new Uint8Array(sig);
+}
+
+function toHex(bytes) {
+  return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function verifyTelegramInitData(initData, botToken, maxAgeSec = 86400) {
+  if (!initData || !botToken) return null;
+  const params = new URLSearchParams(initData);
+  const hash = params.get('hash');
+  if (!hash) return null;
+
+  const authDate = Number(params.get('auth_date') || 0);
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (!authDate || nowSec - authDate > maxAgeSec || authDate - nowSec > 60) {
+    return null;
+  }
+
+  const pairs = [];
+  for (const [k, v] of params.entries()) {
+    if (k !== 'hash') pairs.push(`${k}=${v}`);
+  }
+  pairs.sort();
+  const dataCheckString = pairs.join('\n');
+
+  const secretKey = await hmacSha256Raw(encoder.encode('WebAppData'), botToken);
+  const expectedSig = await hmacSha256Raw(secretKey, dataCheckString);
+  const expectedHex = toHex(expectedSig);
+
+  if (!timingSafeEqualHex(expectedHex, hash.toLowerCase())) return null;
+
+  let user = null;
+  try {
+    user = JSON.parse(params.get('user') || 'null');
+  } catch {
+    return null;
+  }
+  if (!user?.id) return null;
+
+  return {
+    userId: String(user.id),
+    username: String(user.username || 'unknown'),
+    authDate,
+  };
+}
+
+function isValidTonAddress(addr) {
+  return /^(EQ|UQ|kQ|0Q)[A-Za-z0-9_-]{46}$/.test(addr);
+}
+
+function getConfig(env) {
+  const splitUser = Number(env.SPLIT_USER ?? 0.5);
+  const splitApp = Number(env.SPLIT_APP ?? 0.5);
+  return {
+    network: String(env.NETWORK || 'TON'),
+    splitUser,
+    splitApp,
+    grossSatsPerAd: Number(env.GROSS_SATS_PER_AD ?? 10),
+    gasFeeSats: Number(env.GAS_FEE_SATS ?? 20),
+    satsPerTon: Number(env.SATS_PER_TON ?? 100000),
+    cooldownSec: Number(env.COOLDOWN_SEC ?? 25),
+    maxAuthAgeSec: Number(env.MAX_AUTH_AGE_SEC ?? 86400),
+  };
+}
+
+async function getUserState(env, userId) {
+  const raw = await env.SATS_KV.get(`user:${userId}`, 'json');
+  return (
+    raw || {
+      userId,
+      userSats: 0,
+      appSats: 0,
+      adsWatched: 0,
+      lastAdAt: 0,
+    }
+  );
+}
+
+async function saveUserState(env, state) {
+  await env.SATS_KV.put(`user:${state.userId}`, JSON.stringify(state));
+}
+
+async function notifyAdmin(env, text) {
+  if (!env.BOT_TOKEN || !env.ADMIN_CHAT_ID) return;
+  await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ chat_id: env.ADMIN_CHAT_ID, text }),
+  });
+}
+
 export default {
   async fetch(request, env) {
-    const corsHeaders = {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type',
-    };
-
     if (request.method === 'OPTIONS') {
-      return new Response(null, { headers: corsHeaders });
+      return new Response(null, { status: 204, headers: buildCorsHeaders(env) });
     }
 
     const url = new URL(request.url);
-    if (request.method !== 'POST' || url.pathname !== '/withdraw') {
-      return new Response(JSON.stringify({ ok: false, error: 'Not found' }), {
-        status: 404,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
-    }
+    const cfg = getConfig(env);
 
     try {
-      const body = await request.json();
-      const address = String(body.address || '').trim();
-      const coin = String(body.coin || 'USDT_TON');
-      const amount = Number(body.amount || 0);
-      const tgUser = body.user || {};
+      const initData =
+        request.headers.get('X-Telegram-Init-Data') ||
+        url.searchParams.get('initData') ||
+        '';
+      const auth = await verifyTelegramInitData(initData, env.BOT_TOKEN, cfg.maxAuthAgeSec);
+      if (!auth) {
+        return json(env, { ok: false, error: 'Unauthorized initData' }, 401);
+      }
 
-      const GAS_FEE_SATS = 20;
-      if (address.length < 10 || amount <= GAS_FEE_SATS) {
-        return new Response(JSON.stringify({ ok: false, error: 'Invalid request' }), {
-          status: 400,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      if (request.method === 'GET' && url.pathname === '/state') {
+        const state = await getUserState(env, auth.userId);
+        return json(env, {
+          ok: true,
+          network: cfg.network,
+          split: { user: cfg.splitUser, app: cfg.splitApp },
+          gasFeeSats: cfg.gasFeeSats,
+          satsPerTon: cfg.satsPerTon,
+          state,
         });
       }
 
-      const netAmount = amount - GAS_FEE_SATS;
-      const requestId = `WD-${Date.now()}`;
+      if (request.method === 'POST' && url.pathname === '/ad-reward') {
+        const body = await request.json();
+        const attemptId = String(body.attemptId || '').trim();
+        if (!body.completed || attemptId.length < 8 || attemptId.length > 80) {
+          return json(env, { ok: false, error: 'Invalid ad proof' }, 400);
+        }
 
-      if (env.BOT_TOKEN && env.ADMIN_CHAT_ID) {
-        const text = [
-          `New Withdraw (${requestId})`,
-          `User: ${tgUser.username || tgUser.id || 'unknown'}`,
-          `Coin: ${coin}`,
-          `Address: ${address}`,
-          `Requested: ${amount} Sats`,
-          `Gas Fee: ${GAS_FEE_SATS} Sats`,
-          `Net Payout: ${netAmount} Sats`,
-        ].join('\n');
+        const lockKey = `adlock:${auth.userId}:${attemptId}`;
+        const existingLock = await env.SATS_KV.get(lockKey);
+        if (existingLock) {
+          return json(env, { ok: false, error: 'Duplicate reward claim' }, 409);
+        }
 
-        await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ chat_id: env.ADMIN_CHAT_ID, text }),
+        const state = await getUserState(env, auth.userId);
+        const now = Date.now();
+        if (now - state.lastAdAt < cfg.cooldownSec * 1000) {
+          return json(env, { ok: false, error: 'Cooldown active' }, 429);
+        }
+
+        await env.SATS_KV.put(lockKey, '1', { expirationTtl: 3600 });
+
+        const totalSplit = cfg.splitUser + cfg.splitApp || 1;
+        const userShare = Math.floor((cfg.grossSatsPerAd * cfg.splitUser) / totalSplit);
+        const appShare = Math.max(0, cfg.grossSatsPerAd - userShare);
+
+        state.userSats += userShare;
+        state.appSats += appShare;
+        state.adsWatched += 1;
+        state.lastAdAt = now;
+        await saveUserState(env, state);
+
+        return json(env, {
+          ok: true,
+          credited: { userSats: userShare, appSats: appShare },
+          state,
         });
       }
 
-      return new Response(
-        JSON.stringify({ ok: true, id: requestId, fee: GAS_FEE_SATS, netAmount, status: 'Pending' }),
-        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
-    } catch (e) {
-      return new Response(JSON.stringify({ ok: false, error: 'Server error' }), {
-        status: 500,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      if (request.method === 'POST' && url.pathname === '/withdraw') {
+        const body = await request.json();
+        const address = String(body.address || '').trim();
+        const amountSats = Math.floor(Number(body.amountSats || 0));
+
+        if (!isValidTonAddress(address) || amountSats <= cfg.gasFeeSats) {
+          return json(env, { ok: false, error: 'Invalid withdraw request' }, 400);
+        }
+
+        const wdLockKey = `wdlock:${auth.userId}`;
+        if (await env.SATS_KV.get(wdLockKey)) {
+          return json(env, { ok: false, error: 'Withdraw in progress' }, 429);
+        }
+        await env.SATS_KV.put(wdLockKey, '1', { expirationTtl: 15 });
+
+        const state = await getUserState(env, auth.userId);
+        if (state.userSats < amountSats) {
+          return json(env, { ok: false, error: 'Insufficient balance' }, 400);
+        }
+
+        const netSats = amountSats - cfg.gasFeeSats;
+        const netTon = Number((netSats / cfg.satsPerTon).toFixed(6));
+        const requestId = `WD-${Date.now()}-${auth.userId}`;
+
+        state.userSats -= amountSats;
+        await saveUserState(env, state);
+
+        const record = {
+          id: requestId,
+          userId: auth.userId,
+          username: auth.username,
+          network: cfg.network,
+          address,
+          requestedSats: amountSats,
+          gasFeeSats: cfg.gasFeeSats,
+          netSats,
+          netTon,
+          status: 'Pending',
+          createdAt: new Date().toISOString(),
+        };
+        await env.SATS_KV.put(`withdraw:${requestId}`, JSON.stringify(record));
+
+        await notifyAdmin(
+          env,
+          [
+            `New Withdraw (${requestId})`,
+            `Network: ${cfg.network}`,
+            `User: @${auth.username} (${auth.userId})`,
+            `Address: ${address}`,
+            `Requested: ${amountSats} Sats`,
+            `Gas Fee: ${cfg.gasFeeSats} Sats`,
+            `Net Payout: ${netSats} Sats (~${netTon} TON)`,
+          ].join('\n')
+        );
+
+        return json(env, { ok: true, withdraw: record, state });
+      }
+
+      return json(env, { ok: false, error: 'Not found' }, 404);
+    } catch {
+      return json(env, { ok: false, error: 'Server error' }, 500);
     }
   },
 };
