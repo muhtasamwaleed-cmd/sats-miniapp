@@ -1,274 +1,265 @@
-const encoder = new TextEncoder();
-
-function getAllowedOrigins(env) {
-  const raw = String(env.ALLOWED_ORIGIN || 'https://muhtasamwaleed-cmd.github.io');
-  return raw
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
-
-function buildCorsHeaders(request, env) {
-  const origin = request.headers.get('Origin') || '';
-  const allowed = getAllowedOrigins(env);
-  const allowOrigin = allowed.includes(origin)
-    ? origin
-    : allowed[0] || 'https://muhtasamwaleed-cmd.github.io';
-  return {
-    'Access-Control-Allow-Origin': allowOrigin,
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, X-Telegram-Init-Data, Authorization',
-    'Vary': 'Origin',
-  };
-}
-
-function json(request, env, data, status = 200) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: { ...buildCorsHeaders(request, env), 'Content-Type': 'application/json' },
-  });
-}
-
-function timingSafeEqualHex(a, b) {
-  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
-
-async function hmacSha256Raw(keyBytes, dataStr) {
-  const key = await crypto.subtle.importKey(
-    'raw',
-    keyBytes,
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign']
-  );
-  const sig = await crypto.subtle.sign('HMAC', key, encoder.encode(dataStr));
-  return new Uint8Array(sig);
-}
-
-function toHex(bytes) {
-  return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-async function verifyTelegramInitData(initData, botToken, maxAgeSec = 86400) {
-  if (!initData || !botToken) return null;
-  const params = new URLSearchParams(initData);
-  const hash = params.get('hash');
-  if (!hash) return null;
-
-  const authDate = Number(params.get('auth_date') || 0);
-  const nowSec = Math.floor(Date.now() / 1000);
-  if (!authDate || nowSec - authDate > maxAgeSec || authDate - nowSec > 60) {
-    return null;
-  }
-
-  const pairs = [];
-  for (const [k, v] of params.entries()) {
-    if (k !== 'hash') pairs.push(`${k}=${v}`);
-  }
-  pairs.sort();
-  const dataCheckString = pairs.join('\n');
-
-  const secretKey = await hmacSha256Raw(encoder.encode('WebAppData'), botToken);
-  const expectedSig = await hmacSha256Raw(secretKey, dataCheckString);
-  const expectedHex = toHex(expectedSig);
-
-  if (!timingSafeEqualHex(expectedHex, hash.toLowerCase())) return null;
-
-  let user = null;
-  try {
-    user = JSON.parse(params.get('user') || 'null');
-  } catch {
-    return null;
-  }
-  if (!user?.id) return null;
-
-  return {
-    userId: String(user.id),
-    username: String(user.username || 'unknown'),
-    authDate,
-  };
-}
-
-function isValidTonAddress(addr) {
-  return /^(EQ|UQ|kQ|0Q)[A-Za-z0-9_-]{46}$/.test(addr);
-}
-
-function getConfig(env) {
-  const splitUser = Number(env.SPLIT_USER ?? 0.5);
-  const splitApp = Number(env.SPLIT_APP ?? 0.5);
-  return {
-    network: String(env.NETWORK || 'TON'),
-    splitUser,
-    splitApp,
-    grossSatsPerAd: Math.max(0, Math.floor(Number(env.GROSS_SATS_PER_AD ?? 10))),
-    gasFeeSats: Math.max(0, Math.floor(Number(env.GAS_FEE_SATS ?? 20))),
-    satsPerTon: Math.max(1, Number(env.SATS_PER_TON ?? 100000)),
-    cooldownSec: Math.max(0, Number(env.COOLDOWN_SEC ?? 25)),
-    maxAuthAgeSec: Math.max(60, Number(env.MAX_AUTH_AGE_SEC ?? 86400)),
-  };
-}
-
-async function getUserState(env, userId) {
-  const raw = await env.SATS_KV.get(`user:${userId}`, 'json');
-  return (
-    raw || {
-      userId,
-      userSats: 0,
-      appSats: 0,
-      adsWatched: 0,
-      lastAdAt: 0,
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sats Watch Rewards</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://sad.adsgram.ai/js/sad.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f131a;
+      --card: #181f2c;
+      --text: #eef2f7;
+      --muted: #9aa7b8;
+      --accent: #2ea6ff;
+      --ok: #22c55e;
+      --err: #ef4444;
+      --border: #2a3548;
     }
-  );
-}
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      padding: 16px;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .card {
+      max-width: 480px;
+      margin: 0 auto 14px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+    }
+    h1 { margin: 0 0 6px; font-size: 20px; }
+    .muted { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
+    .stat {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+    }
+    .stat .label { font-size: 12px; color: var(--muted); }
+    .stat .val { font-size: 17px; font-weight: 700; margin-top: 4px; }
+    label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+    input {
+      width: 100%;
+      padding: 11px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+    }
+    button {
+      width: 100%;
+      margin-top: 12px;
+      padding: 12px;
+      border: 0;
+      border-radius: 10px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      background: var(--accent);
+      color: #fff;
+    }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-secondary { background: #263246; }
+    .status {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      white-space: pre-line;
+    }
+    .ok { border-color: var(--ok); color: #86efac; }
+    .err { border-color: var(--err); color: #fca5a5; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Sats Watch Rewards</h1>
+    <p class="muted" id="userInfo">Connecting to Telegram...</p>
+    <div class="grid">
+      <div class="stat">
+        <div class="label">Balance (Sats)</div>
+        <div class="val" id="balanceSats">0</div>
+      </div>
+      <div class="stat">
+        <div class="label">Ads Watched</div>
+        <div class="val" id="adsWatched">0</div>
+      </div>
+      <div class="stat">
+        <div class="label">Network</div>
+        <div class="val" id="networkName">TON</div>
+      </div>
+      <div class="stat">
+        <div class="label">Gas Fee</div>
+        <div class="val" id="gasFee">0</div>
+      </div>
+    </div>
+    <button id="watchAdBtn" type="button">Watch Ad & Claim</button>
+    <button id="refreshBtn" class="btn-secondary" type="button">Refresh State</button>
+    <div id="statusBox" class="status">Ready.</div>
+  </div>
 
-async function saveUserState(env, state) {
-  await env.SATS_KV.put(`user:${state.userId}`, JSON.stringify(state));
-}
+  <div class="card">
+    <h2 style="margin:0 0 6px;font-size:17px;">Withdraw TON</h2>
+    <p class="muted" id="rateInfo">Rate: loading...</p>
+    <label for="tonAddress">TON Wallet Address</label>
+    <input id="tonAddress" type="text" placeholder="EQ... or UQ..." autocomplete="off" />
+    <label for="withdrawAmount">Amount (Sats)</label>
+    <input id="withdrawAmount" type="number" min="1" step="1" placeholder="e.g. 500" />
+    <button id="withdrawBtn" type="button">Request Withdraw</button>
+  </div>
 
-async function notifyAdmin(env, text) {
-  if (!env.BOT_TOKEN || !env.ADMIN_CHAT_ID) return;
-  await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ chat_id: env.ADMIN_CHAT_ID, text }),
-  });
-}
+  <script>
+    const API_BASE = 'https://YOUR-WORKER-NAME.YOUR-SUBDOMAIN.workers.dev';
+    const ADSGRAM_BLOCK_ID = 'int-68187';
 
-export default {
-  async fetch(request, env) {
-    if (request.method === 'OPTIONS') {
-      return new Response(null, { status: 204, headers: buildCorsHeaders(request, env) });
+    const tg = window.Telegram && window.Telegram.WebApp;
+    if (tg) {
+      tg.ready();
+      tg.expand();
     }
 
-    const url = new URL(request.url);
-    const cfg = getConfig(env);
+    const initData = (tg && tg.initData) || '';
+    const tgUser = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
 
-    try {
-      if (!env.SATS_KV) {
-        return json(request, env, { ok: false, error: 'KV binding missing' }, 500);
+    const statusBox = document.getElementById('statusBox');
+    const userInfo = document.getElementById('userInfo');
+    const balanceSats = document.getElementById('balanceSats');
+    const adsWatched = document.getElementById('adsWatched');
+    const networkName = document.getElementById('networkName');
+    const gasFee = document.getElementById('gasFee');
+    const rateInfo = document.getElementById('rateInfo');
+    const watchAdBtn = document.getElementById('watchAdBtn');
+    const refreshBtn = document.getElementById('refreshBtn');
+    const withdrawBtn = document.getElementById('withdrawBtn');
+
+    let currentConfig = { network: 'TON', gasFeeSats: 20, satsPerTon: 100000 };
+    const adController = window.Adsgram ? window.Adsgram.init({ blockId: ADSGRAM_BLOCK_ID }) : null;
+
+    function setStatus(message, type = '') {
+      statusBox.textContent = message;
+      statusBox.className = `status ${type}`.trim();
+    }
+
+    function createAttemptId() {
+      if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+        return window.crypto.randomUUID();
       }
+      return `att_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
+    }
 
-      const initData =
-        request.headers.get('X-Telegram-Init-Data') ||
-        (request.method === 'GET' ? url.searchParams.get('initData') || '' : '');
-      const auth = await verifyTelegramInitData(initData, env.BOT_TOKEN, cfg.maxAuthAgeSec);
-      if (!auth) {
-        return json(request, env, { ok: false, error: 'Unauthorized initData' }, 401);
+    async function apiFetch(path, options = {}) {
+      if (!initData) {
+        throw new Error('Open this Mini App inside Telegram to authenticate.');
       }
+      const headers = {
+        'X-Telegram-Init-Data': initData,
+        ...(options.headers || {}),
+      };
+      if (options.body && !headers['Content-Type']) {
+        headers['Content-Type'] = 'application/json';
+      }
+      const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || `Request failed (${res.status})`);
+      }
+      return data;
+    }
 
-      if (request.method === 'GET' && url.pathname === '/state') {
-        const state = await getUserState(env, auth.userId);
-        return json(request, env, {
-          ok: true,
-          network: cfg.network,
-          split: { user: cfg.splitUser, app: cfg.splitApp },
-          gasFeeSats: cfg.gasFeeSats,
-          satsPerTon: cfg.satsPerTon,
-          state,
+    function renderState(payload) {
+      const state = payload.state || {};
+      currentConfig = {
+        network: payload.network || currentConfig.network,
+        gasFeeSats: payload.gasFeeSats ?? currentConfig.gasFeeSats,
+        satsPerTon: payload.satsPerTon ?? currentConfig.satsPerTon,
+      };
+      balanceSats.textContent = String(state.userSats ?? 0);
+      adsWatched.textContent = String(state.adsWatched ?? 0);
+      networkName.textContent = currentConfig.network;
+      gasFee.textContent = `${currentConfig.gasFeeSats} Sats`;
+      rateInfo.textContent = `Fee: ${currentConfig.gasFeeSats} Sats | Rate: ${currentConfig.satsPerTon} Sats / TON`;
+    }
+
+    async function loadState() {
+      const data = await apiFetch('/state', { method: 'GET' });
+      renderState(data);
+    }
+
+    async function showAdsGramRewarded() {
+      if (!adController) {
+        throw new Error('AdsGram SDK not available.');
+      }
+      await adController.show();
+      return true;
+    }
+
+    watchAdBtn.addEventListener('click', async () => {
+      watchAdBtn.disabled = true;
+      try {
+        setStatus('Loading ad...');
+        const completed = await showAdsGramRewarded();
+        const attemptId = createAttemptId();
+        const data = await apiFetch('/ad-reward', {
+          method: 'POST',
+          body: JSON.stringify({ completed, attemptId }),
         });
+        renderState(data);
+        setStatus(`Credited +${data.credited.userSats} Sats`, 'ok');
+      } catch (err) {
+        setStatus(err.message || 'Ad reward failed', 'err');
+      } finally {
+        watchAdBtn.disabled = false;
       }
+    });
 
-      if (request.method === 'POST' && url.pathname === '/ad-reward') {
-        const body = await request.json();
-        const attemptId = String(body.attemptId || '').trim();
-        if (!body.completed || attemptId.length < 8 || attemptId.length > 80) {
-          return json(request, env, { ok: false, error: 'Invalid ad proof' }, 400);
-        }
+    refreshBtn.addEventListener('click', async () => {
+      refreshBtn.disabled = true;
+      try {
+        await loadState();
+        setStatus('State updated.', 'ok');
+      } catch (err) {
+        setStatus(err.message || 'Refresh failed', 'err');
+      } finally {
+        refreshBtn.disabled = false;
+      }
+    });
 
-        const state = await getUserState(env, auth.userId);
-        const now = Date.now();
-        if (now - state.lastAdAt < cfg.cooldownSec * 1000) {
-          return json(request, env, { ok: false, error: 'Cooldown active' }, 429);
-        }
-
-        const lockKey = `adlock:${auth.userId}:${attemptId}`;
-        if (await env.SATS_KV.get(lockKey)) {
-          return json(request, env, { ok: false, error: 'Duplicate reward claim' }, 409);
-        }
-
-        await env.SATS_KV.put(lockKey, '1', { expirationTtl: 3600 });
-
-        const totalSplit = cfg.splitUser + cfg.splitApp || 1;
-        const userShare = Math.floor((cfg.grossSatsPerAd * cfg.splitUser) / totalSplit);
-        const appShare = Math.max(0, cfg.grossSatsPerAd - userShare);
-
-        state.userSats += userShare;
-        state.appSats += appShare;
-        state.adsWatched += 1;
-        state.lastAdAt = now;
-        await saveUserState(env, state);
-
-        return json(request, env, {
-          ok: true,
-          credited: { userSats: userShare, appSats: appShare },
-          state,
+    withdrawBtn.addEventListener('click', async () => {
+      const address = document.getElementById('tonAddress').value.trim();
+      const amountSats = Number(document.getElementById('withdrawAmount').value || 0);
+      withdrawBtn.disabled = true;
+      try {
+        setStatus('Submitting withdrawal...');
+        const data = await apiFetch('/withdraw', {
+          method: 'POST',
+          body: JSON.stringify({ address, amountSats }),
         });
-      }
-
-      if (request.method === 'POST' && url.pathname === '/withdraw') {
-        const body = await request.json();
-        const address = String(body.address || '').trim();
-        const amountSats = Math.floor(Number(body.amountSats || 0));
-
-        if (!isValidTonAddress(address) || amountSats <= cfg.gasFeeSats) {
-          return json(request, env, { ok: false, error: 'Invalid withdraw request' }, 400);
-        }
-
-        const wdLockKey = `wdlock:${auth.userId}`;
-        if (await env.SATS_KV.get(wdLockKey)) {
-          return json(request, env, { ok: false, error: 'Withdraw in progress' }, 429);
-        }
-        await env.SATS_KV.put(wdLockKey, '1', { expirationTtl: 15 });
-
-        const state = await getUserState(env, auth.userId);
-        if (state.userSats < amountSats) {
-          return json(request, env, { ok: false, error: 'Insufficient balance' }, 400);
-        }
-
-        const netSats = amountSats - cfg.gasFeeSats;
-        const netTon = Number((netSats / cfg.satsPerTon).toFixed(6));
-        const requestId = `WD-${Date.now()}-${auth.userId}`;
-
-        state.userSats -= amountSats;
-        await saveUserState(env, state);
-
-        const record = {
-          id: requestId,
-          userId: auth.userId,
-          username: auth.username,
-          network: cfg.network,
-          address,
-          requestedSats: amountSats,
-          gasFeeSats: cfg.gasFeeSats,
-          netSats,
-          netTon,
-          status: 'Pending',
-          createdAt: new Date().toISOString(),
-        };
-        await env.SATS_KV.put(`withdraw:${requestId}`, JSON.stringify(record));
-
-        await notifyAdmin(
-          env,
-          [
-            `New Withdraw (${requestId})`,
-            `Network: ${cfg.network}`,
-            `User: @${auth.username} (${auth.userId})`,
-            `Address: ${address}`,
-            `Requested: ${amountSats} Sats`,
-            `Gas Fee: ${cfg.gasFeeSats} Sats`,
-            `Net Payout: ${netSats} Sats (~${netTon} TON)`,
-          ].join('\n')
+        renderState(data);
+        setStatus(
+          `Withdraw pending (${data.withdraw.id})\nNet: ~${data.withdraw.netTon} TON`,
+          'ok'
         );
-
-        return json(request, env, { ok: true, withdraw: record, state });
+      } catch (err) {
+        setStatus(err.message || 'Withdraw failed', 'err');
+      } finally {
+        withdrawBtn.disabled = false;
       }
+    });
 
-      return json(request, env, { ok: false, error: 'Not found' }, 404);
-    } catch {
-      return json(request, env, { ok: false, error: 'Server error' }, 500);
-    }
-  },
-};
+    userInfo.textContent = tgUser
+      ? `@${tgUser.username || tgUser.id} (${tgUser.id})`
+      : 'Telegram user context not detected';
+
+    loadState().catch((err) => setStatus(err.message, 'err'));
+  </script>
+</body>
+</html>
