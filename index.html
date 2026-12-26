@@ -1,325 +1,68 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Sats Watch Rewards</title>
-  <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <script src="https://sad.adsgram.ai/js/sad.min.js"></script>
-  <style>
-    * { box-sizing: border-box; }
-    body {
-      font-family: system-ui, -apple-system, sans-serif;
-      background: #0b1020;
-      color: #f9fafb;
-      margin: 0;
-      padding: 72px 18px 36px;
-    }
-    .app {
-      max-width: 460px;
-      margin: 0 auto;
-    }
-    h1 {
-      margin: 0 0 18px;
-      font-size: 24px;
-      text-align: center;
-    }
-    .card {
-      background: #131b2e;
-      border: 1px solid #24324d;
-      border-radius: 16px;
-      padding: 18px;
-      margin-bottom: 14px;
-    }
-    .balance-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      gap: 10px;
-    }
-    .label {
-      color: #9ca3af;
-      font-size: 13px;
-    }
-    .balance-val {
-      font-size: 28px;
-      font-weight: 800;
-      color: #fbbf24;
-    }
-    .split-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 10px;
-      margin-top: 14px;
-    }
-    .mini-box {
-      background: #0c1222;
-      border: 1px solid #1e293b;
-      border-radius: 12px;
-      padding: 12px;
-    }
-    .mini-val {
-      margin-top: 4px;
-      font-size: 16px;
-      font-weight: 700;
-      color: #e5e7eb;
-    }
-    button {
-      width: 100%;
-      padding: 14px 18px;
-      font-size: 15px;
-      border: 0;
-      border-radius: 12px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    #watchAdBtn {
-      background: #f59e0b;
-      color: #111827;
-    }
-    #withdrawBtn {
-      margin-top: 10px;
-      background: #10b981;
-      color: #06281e;
-    }
-    button:disabled {
-      opacity: 0.55;
-      cursor: not-allowed;
-    }
-    #status {
-      margin-top: 12px;
-      color: #d1d5db;
-      font-size: 13px;
-      line-height: 1.5;
-      word-break: break-word;
-      text-align: center;
-    }
-    .section-title {
-      margin: 0 0 12px;
-      font-size: 17px;
-      font-weight: 700;
-    }
-    input {
-      width: 100%;
-      padding: 12px;
-      margin-top: 8px;
-      border-radius: 10px;
-      border: 1px solid #2b3a55;
-      background: #0c1222;
-      color: #fff;
-      font-size: 14px;
-    }
-    .hint {
-      margin-top: 8px;
-      font-size: 12px;
-      color: #9ca3af;
-    }
-    .history {
-      margin-top: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .tx {
-      background: #0c1222;
-      border: 1px solid #1e293b;
-      border-radius: 10px;
-      padding: 10px 12px;
-      font-size: 12px;
-      color: #cbd5e1;
-      display: flex;
-      justify-content: space-between;
-      gap: 8px;
-    }
-  </style>
-</head>
-<body>
-  <div class="app">
-    <h1>Sats Watch Rewards</h1>
-
-    <div class="card">
-      <div class="balance-row">
-        <span class="label">User Balance (50% Share)</span>
-        <span id="userBalance" class="balance-val">0 Sats</span>
-      </div>
-
-      <div class="split-grid">
-        <div class="mini-box">
-          <div class="label">Owner Share (50%)</div>
-          <div id="ownerShare" class="mini-val">0 Sats</div>
-        </div>
-        <div class="mini-box">
-          <div class="label">Ads Watched</div>
-          <div id="adsCount" class="mini-val">0</div>
-        </div>
-      </div>
-
-      <div style="margin-top: 14px;">
-        <button id="watchAdBtn" type="button">Watch Ad (int-68187)</button>
-      </div>
-      <div id="status">Ready</div>
-    </div>
-
-    <div class="card">
-      <h2 class="section-title">Withdraw (TON)</h2>
-      <input id="tonAddress" type="text" placeholder="TON Wallet Address (e.g. UQ...)" />
-      <input id="withdrawAmount" type="number" min="100" step="1" placeholder="Amount in Sats (min 100)" />
-      <button id="withdrawBtn" type="button">Request Withdraw</button>
-      <div class="hint">Revenue split: 50% User / 50% Owner. Minimum withdrawal: 100 Sats.</div>
-      <div id="history" class="history"></div>
-    </div>
-  </div>
-
-  <script>
-    const BLOCK_ID = 'int-68187';
-    const GROSS_REWARD_PER_AD = 20; // Estimated Sats per completed ad before 50/50 split
-    const USER_SHARE_RATIO = 0.5;
-    const MIN_WITHDRAW = 100;
-    const STORAGE_KEY = 'sats_watch_rewards_state_v1';
-
-    try {
-      if (window.Telegram && window.Telegram.WebApp) {
-        window.Telegram.WebApp.ready();
-        window.Telegram.WebApp.expand();
-      }
-    } catch (e) {}
-
-    const defaultState = {
-      userBalance: 0,
-      ownerBalance: 0,
-      adsWatched: 0,
-      withdrawals: []
+export default {
+  async fetch(request, env) {
+    const corsHeaders = {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type',
     };
 
-    function loadState() {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return { ...defaultState };
-        const parsed = JSON.parse(raw);
-        return {
-          userBalance: Number(parsed.userBalance) || 0,
-          ownerBalance: Number(parsed.ownerBalance) || 0,
-          adsWatched: Number(parsed.adsWatched) || 0,
-          withdrawals: Array.isArray(parsed.withdrawals) ? parsed.withdrawals : []
-        };
-      } catch (e) {
-        return { ...defaultState };
-      }
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { headers: corsHeaders });
     }
 
-    let state = loadState();
-
-    function saveState() {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      } catch (e) {}
-    }
-
-    const userBalanceEl = document.getElementById('userBalance');
-    const ownerShareEl = document.getElementById('ownerShare');
-    const adsCountEl = document.getElementById('adsCount');
-    const statusEl = document.getElementById('status');
-    const historyEl = document.getElementById('history');
-    const watchBtn = document.getElementById('watchAdBtn');
-    const withdrawBtn = document.getElementById('withdrawBtn');
-
-    function render() {
-      userBalanceEl.textContent = `${state.userBalance} Sats`;
-      ownerShareEl.textContent = `${state.ownerBalance} Sats`;
-      adsCountEl.textContent = String(state.adsWatched);
-
-      if (!state.withdrawals.length) {
-        historyEl.innerHTML = '<div class="hint">No withdrawal requests yet.</div>';
-      } else {
-        historyEl.innerHTML = state.withdrawals
-          .slice(0, 5)
-          .map(item => `
-            <div class="tx">
-              <span>${item.amount} Sats → ${item.address.slice(0, 6)}...${item.address.slice(-4)}</span>
-              <span>${item.status}</span>
-            </div>
-          `)
-          .join('');
-      }
-    }
-
-    let adController = null;
-    try {
-      if (window.Adsgram) {
-        adController = window.Adsgram.init({ blockId: BLOCK_ID });
-      } else {
-        statusEl.textContent = 'AdsGram script failed to load.';
-      }
-    } catch (e) {
-      statusEl.textContent = 'Failed to initialize AdsGram.';
-    }
-
-    watchBtn.addEventListener('click', async () => {
-      if (!adController) {
-        statusEl.textContent = `Ad controller (${BLOCK_ID}) is not ready.`;
-        return;
-      }
-
-      watchBtn.disabled = true;
-      statusEl.textContent = 'Loading ad...';
-
-      try {
-        const res = await adController.show();
-        const isCompleted = res && res.error === false && res.done === true;
-
-        if (isCompleted) {
-          const userReward = Math.floor(GROSS_REWARD_PER_AD * USER_SHARE_RATIO);
-          const ownerReward = GROSS_REWARD_PER_AD - userReward;
-
-          state.userBalance += userReward;
-          state.ownerBalance += ownerReward;
-          state.adsWatched += 1;
-          saveState();
-          render();
-
-          statusEl.textContent = `Reward granted: +${userReward} Sats to user, +${ownerReward} Sats to owner.`;
-        } else {
-          statusEl.textContent = 'Ad not completed: ' + JSON.stringify(res);
-        }
-      } catch (err) {
-        statusEl.textContent = 'Ad closed or unavailable.';
-      } finally {
-        watchBtn.disabled = false;
-      }
-    });
-
-    withdrawBtn.addEventListener('click', () => {
-      const address = document.getElementById('tonAddress').value.trim();
-      const amount = Number(document.getElementById('withdrawAmount').value);
-
-      if (!address || address.length < 10) {
-        statusEl.textContent = 'Enter a valid TON wallet address.';
-        return;
-      }
-      if (!Number.isFinite(amount) || amount < MIN_WITHDRAW) {
-        statusEl.textContent = `Minimum withdrawal is ${MIN_WITHDRAW} Sats.`;
-        return;
-      }
-      if (amount > state.userBalance) {
-        statusEl.textContent = 'Insufficient user balance.';
-        return;
-      }
-
-      state.userBalance -= amount;
-      state.withdrawals.unshift({
-        id: Date.now(),
-        address,
-        amount,
-        status: 'Pending'
+    const url = new URL(request.url);
+    if (request.method !== 'POST' || url.pathname !== '/withdraw') {
+      return new Response(JSON.stringify({ ok: false, error: 'Not found' }), {
+        status: 404,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
-      saveState();
-      render();
+    }
 
-      document.getElementById('withdrawAmount').value = '';
-      statusEl.textContent = `Withdraw request submitted: ${amount} Sats (Pending).`;
-    });
+    try {
+      const body = await request.json();
+      const address = String(body.address || '').trim();
+      const coin = String(body.coin || 'USDT_TON');
+      const amount = Number(body.amount || 0);
+      const tgUser = body.user || {};
 
-    render();
-  </script>
-</body>
-</html>
+      const GAS_FEE_SATS = 20;
+      if (address.length < 10 || amount <= GAS_FEE_SATS) {
+        return new Response(JSON.stringify({ ok: false, error: 'Invalid request' }), {
+          status: 400,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+
+      const netAmount = amount - GAS_FEE_SATS;
+      const requestId = `WD-${Date.now()}`;
+
+      if (env.BOT_TOKEN && env.ADMIN_CHAT_ID) {
+        const text = [
+          `New Withdraw (${requestId})`,
+          `User: ${tgUser.username || tgUser.id || 'unknown'}`,
+          `Coin: ${coin}`,
+          `Address: ${address}`,
+          `Requested: ${amount} Sats`,
+          `Gas Fee: ${GAS_FEE_SATS} Sats`,
+          `Net Payout: ${netAmount} Sats`,
+        ].join('\n');
+
+        await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chat_id: env.ADMIN_CHAT_ID, text }),
+        });
+      }
+
+      return new Response(
+        JSON.stringify({ ok: true, id: requestId, fee: GAS_FEE_SATS, netAmount, status: 'Pending' }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    } catch (e) {
+      return new Response(JSON.stringify({ ok: false, error: 'Server error' }), {
+        status: 500,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+  },
+};
