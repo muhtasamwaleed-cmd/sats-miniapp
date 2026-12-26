@@ -11,7 +11,9 @@ function getAllowedOrigins(env) {
 function buildCorsHeaders(request, env) {
   const origin = request.headers.get('Origin') || '';
   const allowed = getAllowedOrigins(env);
-  const allowOrigin = allowed.includes(origin) ? origin : allowed[0] || 'https://muhtasamwaleed-cmd.github.io';
+  const allowOrigin = allowed.includes(origin)
+    ? origin
+    : allowed[0] || 'https://muhtasamwaleed-cmd.github.io';
   return {
     'Access-Control-Allow-Origin': allowOrigin,
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
@@ -176,15 +178,15 @@ export default {
           return json(request, env, { ok: false, error: 'Invalid ad proof' }, 400);
         }
 
-        const lockKey = `adlock:${auth.userId}:${attemptId}`;
-        if (await env.SATS_KV.get(lockKey)) {
-          return json(request, env, { ok: false, error: 'Duplicate reward claim' }, 409);
-        }
-
         const state = await getUserState(env, auth.userId);
         const now = Date.now();
         if (now - state.lastAdAt < cfg.cooldownSec * 1000) {
           return json(request, env, { ok: false, error: 'Cooldown active' }, 429);
+        }
+
+        const lockKey = `adlock:${auth.userId}:${attemptId}`;
+        if (await env.SATS_KV.get(lockKey)) {
+          return json(request, env, { ok: false, error: 'Duplicate reward claim' }, 409);
         }
 
         await env.SATS_KV.put(lockKey, '1', { expirationTtl: 3600 });
