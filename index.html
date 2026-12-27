@@ -46,13 +46,14 @@
   <div class="card">
     <h3 style="margin:0 0 6px;">Withdraw TON</h3>
     <div id="rateLine" class="label">Rate: loading...</div>
+    <div id="payoutWindowLine" class="label" style="margin-top:4px;">Estimated payout: 1 to 2 days (24-48 hours)</div>
     <input id="walletInput" placeholder="EQ... or UQ..." />
     <input id="amountInput" type="number" placeholder="e.g. 500" />
     <button id="withdrawBtn" class="primary">Request Withdraw</button>
   </div>
 
   <script>
-    const API_BASE = "https://old-wood-601c.muhtasamwaleed.workers.dev";
+    const API_BASE = "https://odd-waterfall-1b19.muhtasamwaleed.workers.dev";
     const VIDEO_URL = "";
 
     const tg = window.Telegram?.WebApp;
@@ -102,14 +103,19 @@
     }
 
     async function api(path, method = "GET", body = null) {
-      const res = await fetch(`${API_BASE}${path}`, {
-        method,
-        headers: {
-          "Content-Type": "application/json",
-          "X-Telegram-Init-Data": initData,
-        },
-        body: body ? JSON.stringify(body) : null,
-      });
+      let res;
+      try {
+        res = await fetch(`${API_BASE}${path}`, {
+          method,
+          headers: {
+            "Content-Type": "application/json",
+            "X-Telegram-Init-Data": initData,
+          },
+          body: body ? JSON.stringify(body) : null,
+        });
+      } catch {
+        throw new Error(`Network error reaching ${API_BASE}`);
+      }
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.ok === false) throw new Error(data.error || `HTTP ${res.status}`);
       return data;
@@ -124,6 +130,8 @@
         document.getElementById("videos").textContent = d.videosWatched;
         document.getElementById("gas").textContent = d.gasFeeSats;
         document.getElementById("rateLine").textContent = `Rate: ${d.satsPerTon} Sats / TON`;
+        document.getElementById("payoutWindowLine").textContent =
+          `Estimated payout: ${d.payoutWindow || "1 to 2 days (24-48 hours)"}`;
         document.getElementById("splitLine").textContent =
           `Gross: ${d.grossPerVideo} Sats | You: ${d.userRewardSats} | Bot: ${d.ownerRewardSats}`;
         setCooldown(d.cooldownSec);
@@ -168,10 +176,11 @@
       try {
         const d = await api("/withdraw", "POST", { wallet, amountSats });
         document.getElementById("balance").textContent = d.balanceSats;
+        const win = d.payoutWindow || "1 to 2 days (24-48 hours)";
         showOk(
           d.status === "sent"
             ? `Sent ${d.tonAmount} TON (TX: ${d.txHash || "ok"})`
-            : `Withdraw queued: ${d.tonAmount} TON (ID: ${d.withdrawId})`
+            : `Withdraw queued: ${d.tonAmount} TON (ID: ${d.withdrawId}) - Payout: ${win}`
         );
       } catch (e) {
         showErr(e.message || "Withdraw failed");
