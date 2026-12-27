@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Sats Watch Rewards</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
@@ -20,6 +20,7 @@
     .ok { color: #86efac; border: 1px solid #22c55e; background: rgba(34,197,94,.12); padding: 10px; border-radius: 10px; margin-top: 8px; display: none; word-break: break-word; }
     input { width: 100%; box-sizing: border-box; padding: 10px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #fff; margin-top: 6px; }
     video { width: 100%; border-radius: 10px; background: #000; margin-top: 8px; display: none; }
+    .tiny { font-size: 11px; color: #64748b; margin-top: 6px; word-break: break-all; }
   </style>
 </head>
 <body>
@@ -35,12 +36,13 @@
       <div class="box"><div class="label">Gas Fee</div><div id="gas" class="val">0</div></div>
     </div>
 
-    <video id="adVideo" controls playsinline></video>
+    <video id="adVideo" controls playsinline preload="metadata"></video>
 
-    <button id="watchBtn" class="primary">Watch Video &amp; Claim (50/50)</button>
+    <button id="watchBtn" class="primary">Watch Ad &amp; Claim (50/50)</button>
     <button id="refreshBtn" class="secondary">Refresh State</button>
     <div id="errBox" class="err"></div>
     <div id="okBox" class="ok"></div>
+    <div id="apiInfo" class="tiny"></div>
   </div>
 
   <div class="card">
@@ -59,6 +61,8 @@
     const tg = window.Telegram?.WebApp;
     tg?.ready();
     tg?.expand();
+
+    document.getElementById("apiInfo").textContent = `API: ${API_BASE} | build: v3`;
 
     const initData = tg?.initData || "";
     const u = tg?.initDataUnsafe?.user;
@@ -85,7 +89,7 @@
       let rem = Math.max(0, Number(sec || 0));
       if (rem <= 0) {
         btn.disabled = false;
-        btn.textContent = "Watch Video & Claim (50/50)";
+        btn.textContent = "Watch Ad & Claim (50/50)";
         return;
       }
       btn.disabled = true;
@@ -96,7 +100,7 @@
           clearInterval(cooldownTimer);
           cooldownTimer = null;
           btn.disabled = false;
-          btn.textContent = "Watch Video & Claim (50/50)";
+          btn.textContent = "Watch Ad & Claim (50/50)";
         } else {
           btn.textContent = `Cooldown (${rem}s)`;
         }
@@ -163,7 +167,7 @@
           await vid.play().catch(() => {});
         }
         for (let s = minWatchSec; s > 0; s--) {
-          btn.textContent = `Watching... ${s}s`;
+          btn.textContent = `Watching ad... ${s}s`;
           await new Promise((r) => setTimeout(r, 1000));
         }
         const done = await api("/video/complete", "POST", { sessionId: start.sessionId });
@@ -172,7 +176,7 @@
         document.getElementById("videos").textContent = done.videosWatched;
         setCooldown(done.cooldownSec);
       } catch (e) {
-        showErr(e.message || "Video claim failed");
+        showErr(e.message || "Ad claim failed");
         await refreshState();
       }
     });
