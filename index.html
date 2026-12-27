@@ -48,12 +48,12 @@
     <div id="rateLine" class="label">Rate: loading...</div>
     <div id="payoutWindowLine" class="label" style="margin-top:4px;">Estimated payout: 1 to 2 days (24-48 hours)</div>
     <input id="walletInput" placeholder="EQ... or UQ..." />
-    <input id="amountInput" type="number" placeholder="e.g. 500" />
+    <input id="amountInput" type="number" min="1" step="1" placeholder="e.g. 500" />
     <button id="withdrawBtn" class="primary">Request Withdraw</button>
   </div>
 
   <script>
-    const API_BASE = "https://odd-waterfall-1b19.muhtasamwaleed.workers.dev";
+    const API_BASE = "https://weathered-snow-cf81.muhtasamwaleed.workers.dev";
     const VIDEO_URL = "";
 
     const tg = window.Telegram?.WebApp;
@@ -67,6 +67,7 @@
       : "Open inside Telegram Mini App";
 
     let minWatchSec = 10;
+    let gasFeeSats = 0;
     let cooldownTimer = null;
 
     const errBox = document.getElementById("errBox");
@@ -103,6 +104,9 @@
     }
 
     async function api(path, method = "GET", body = null) {
+      if (!initData) {
+        throw new Error("Telegram initData is missing. Open inside Telegram.");
+      }
       let res;
       try {
         res = await fetch(`${API_BASE}${path}`, {
@@ -126,9 +130,10 @@
       try {
         const d = await api("/state");
         minWatchSec = d.minWatchSec || 10;
+        gasFeeSats = Number(d.gasFeeSats || 0);
         document.getElementById("balance").textContent = d.balanceSats;
         document.getElementById("videos").textContent = d.videosWatched;
-        document.getElementById("gas").textContent = d.gasFeeSats;
+        document.getElementById("gas").textContent = gasFeeSats;
         document.getElementById("rateLine").textContent = `Rate: ${d.satsPerTon} Sats / TON`;
         document.getElementById("payoutWindowLine").textContent =
           `Estimated payout: ${d.payoutWindow || "1 to 2 days (24-48 hours)"}`;
@@ -172,7 +177,15 @@
     document.getElementById("withdrawBtn").addEventListener("click", async () => {
       clearMsg();
       const wallet = document.getElementById("walletInput").value.trim();
-      const amountSats = Number(document.getElementById("amountInput").value);
+      const amountSats = Math.floor(Number(document.getElementById("amountInput").value));
+      if (!/^(EQ|UQ)[A-Za-z0-9_-]{46}$/.test(wallet)) {
+        showErr("Enter a valid TON address (EQ... or UQ...)");
+        return;
+      }
+      if (!Number.isFinite(amountSats) || amountSats <= gasFeeSats) {
+        showErr(`Amount must be greater than gas fee (${gasFeeSats} Sats)`);
+        return;
+      }
       try {
         const d = await api("/withdraw", "POST", { wallet, amountSats });
         document.getElementById("balance").textContent = d.balanceSats;
