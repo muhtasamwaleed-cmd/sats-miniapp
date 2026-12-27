@@ -1,265 +1,184 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Sats Watch Rewards</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <script src="https://sad.adsgram.ai/js/sad.min.js"></script>
   <style>
-    :root {
-      --bg: #0f131a;
-      --card: #181f2c;
-      --text: #eef2f7;
-      --muted: #9aa7b8;
-      --accent: #2ea6ff;
-      --ok: #22c55e;
-      --err: #ef4444;
-      --border: #2a3548;
-    }
-    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
-    body {
-      margin: 0;
-      padding: 16px;
-      background: var(--bg);
-      color: var(--text);
-    }
-    .card {
-      max-width: 480px;
-      margin: 0 auto 14px;
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 16px;
-    }
-    h1 { margin: 0 0 6px; font-size: 20px; }
-    .muted { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
-    .stat {
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px;
-    }
-    .stat .label { font-size: 12px; color: var(--muted); }
-    .stat .val { font-size: 17px; font-weight: 700; margin-top: 4px; }
-    label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
-    input {
-      width: 100%;
-      padding: 11px 12px;
-      border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--bg);
-      color: var(--text);
-      font-size: 14px;
-    }
-    button {
-      width: 100%;
-      margin-top: 12px;
-      padding: 12px;
-      border: 0;
-      border-radius: 10px;
-      font-size: 15px;
-      font-weight: 600;
-      cursor: pointer;
-      background: var(--accent);
-      color: #fff;
-    }
-    button:disabled { opacity: 0.55; cursor: not-allowed; }
-    .btn-secondary { background: #263246; }
-    .status {
-      margin-top: 10px;
-      padding: 10px 12px;
-      border-radius: 10px;
-      font-size: 13px;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      white-space: pre-line;
-    }
-    .ok { border-color: var(--ok); color: #86efac; }
-    .err { border-color: var(--err); color: #fca5a5; }
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 16px; }
+    .card { background: #1e293b; border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .box { background: #0f172a; border-radius: 10px; padding: 12px; }
+    .label { font-size: 12px; color: #94a3b8; }
+    .val { font-size: 20px; font-weight: 700; margin-top: 4px; }
+    button { width: 100%; padding: 12px; border: 0; border-radius: 10px; font-size: 15px; font-weight: 600; cursor: pointer; margin-top: 8px; }
+    .primary { background: #3b82f6; color: #fff; }
+    .secondary { background: #334155; color: #f8fafc; }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+    .err { color: #fca5a5; border: 1px solid #ef4444; background: rgba(239,68,68,.12); padding: 10px; border-radius: 10px; margin-top: 8px; display: none; }
+    .ok { color: #86efac; border: 1px solid #22c55e; background: rgba(34,197,94,.12); padding: 10px; border-radius: 10px; margin-top: 8px; display: none; }
+    input { width: 100%; box-sizing: border-box; padding: 10px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #fff; margin-top: 6px; }
+    video { width: 100%; border-radius: 10px; background: #000; margin-top: 8px; display: none; }
   </style>
 </head>
 <body>
   <div class="card">
-    <h1>Sats Watch Rewards</h1>
-    <p class="muted" id="userInfo">Connecting to Telegram...</p>
-    <div class="grid">
-      <div class="stat">
-        <div class="label">Balance (Sats)</div>
-        <div class="val" id="balanceSats">0</div>
-      </div>
-      <div class="stat">
-        <div class="label">Ads Watched</div>
-        <div class="val" id="adsWatched">0</div>
-      </div>
-      <div class="stat">
-        <div class="label">Network</div>
-        <div class="val" id="networkName">TON</div>
-      </div>
-      <div class="stat">
-        <div class="label">Gas Fee</div>
-        <div class="val" id="gasFee">0</div>
-      </div>
+    <h2 style="margin:0 0 4px;">Sats Watch Rewards</h2>
+    <div id="userLine" class="label">Loading Telegram user...</div>
+    <div id="splitLine" class="label" style="margin-top:4px;">Split: 50% User / 50% Bot (Server rate)</div>
+
+    <div class="grid" style="margin-top:12px;">
+      <div class="box"><div class="label">Balance (Sats)</div><div id="balance" class="val">0</div></div>
+      <div class="box"><div class="label">Videos Watched</div><div id="videos" class="val">0</div></div>
+      <div class="box"><div class="label">Network</div><div class="val">TON</div></div>
+      <div class="box"><div class="label">Gas Fee</div><div id="gas" class="val">0</div></div>
     </div>
-    <button id="watchAdBtn" type="button">Watch Ad & Claim</button>
-    <button id="refreshBtn" class="btn-secondary" type="button">Refresh State</button>
-    <div id="statusBox" class="status">Ready.</div>
+
+    <video id="adVideo" controls playsinline></video>
+
+    <button id="watchBtn" class="primary">Watch Video & Claim (50/50)</button>
+    <button id="refreshBtn" class="secondary">Refresh State</button>
+    <div id="errBox" class="err"></div>
+    <div id="okBox" class="ok"></div>
   </div>
 
   <div class="card">
-    <h2 style="margin:0 0 6px;font-size:17px;">Withdraw TON</h2>
-    <p class="muted" id="rateInfo">Rate: loading...</p>
-    <label for="tonAddress">TON Wallet Address</label>
-    <input id="tonAddress" type="text" placeholder="EQ... or UQ..." autocomplete="off" />
-    <label for="withdrawAmount">Amount (Sats)</label>
-    <input id="withdrawAmount" type="number" min="1" step="1" placeholder="e.g. 500" />
-    <button id="withdrawBtn" type="button">Request Withdraw</button>
+    <h3 style="margin:0 0 6px;">Withdraw TON</h3>
+    <div id="rateLine" class="label">Rate: loading...</div>
+    <input id="walletInput" placeholder="EQ... or UQ..." />
+    <input id="amountInput" type="number" placeholder="e.g. 500" />
+    <button id="withdrawBtn" class="primary">Request Withdraw</button>
   </div>
 
   <script>
-    const API_BASE = 'https://YOUR-WORKER-NAME.YOUR-SUBDOMAIN.workers.dev';
-    const ADSGRAM_BLOCK_ID = 'int-68187';
+    const API_BASE = "https://old-wood-601c.muhtasamwaleed.workers.dev";
+    const VIDEO_URL = "";
 
-    const tg = window.Telegram && window.Telegram.WebApp;
-    if (tg) {
-      tg.ready();
-      tg.expand();
+    const tg = window.Telegram?.WebApp;
+    tg?.ready();
+    tg?.expand();
+
+    const initData = tg?.initData || "";
+    const u = tg?.initDataUnsafe?.user;
+    document.getElementById("userLine").textContent = u
+      ? `@${u.username || "user"} (${u.id})`
+      : "Open inside Telegram Mini App";
+
+    let minWatchSec = 10;
+    let cooldownTimer = null;
+
+    const errBox = document.getElementById("errBox");
+    const okBox = document.getElementById("okBox");
+    const showErr = (m) => { okBox.style.display = "none"; errBox.textContent = m; errBox.style.display = "block"; };
+    const showOk = (m) => { errBox.style.display = "none"; okBox.textContent = m; okBox.style.display = "block"; };
+    const clearMsg = () => { errBox.style.display = "none"; okBox.style.display = "none"; };
+
+    function setCooldown(sec) {
+      if (cooldownTimer) {
+        clearInterval(cooldownTimer);
+        cooldownTimer = null;
+      }
+      const btn = document.getElementById("watchBtn");
+      let rem = Math.max(0, Number(sec || 0));
+      if (rem <= 0) {
+        btn.disabled = false;
+        btn.textContent = "Watch Video & Claim (50/50)";
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = `Cooldown (${rem}s)`;
+      cooldownTimer = setInterval(() => {
+        rem -= 1;
+        if (rem <= 0) {
+          clearInterval(cooldownTimer);
+          cooldownTimer = null;
+          btn.disabled = false;
+          btn.textContent = "Watch Video & Claim (50/50)";
+        } else {
+          btn.textContent = `Cooldown (${rem}s)`;
+        }
+      }, 1000);
     }
 
-    const initData = (tg && tg.initData) || '';
-    const tgUser = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
-
-    const statusBox = document.getElementById('statusBox');
-    const userInfo = document.getElementById('userInfo');
-    const balanceSats = document.getElementById('balanceSats');
-    const adsWatched = document.getElementById('adsWatched');
-    const networkName = document.getElementById('networkName');
-    const gasFee = document.getElementById('gasFee');
-    const rateInfo = document.getElementById('rateInfo');
-    const watchAdBtn = document.getElementById('watchAdBtn');
-    const refreshBtn = document.getElementById('refreshBtn');
-    const withdrawBtn = document.getElementById('withdrawBtn');
-
-    let currentConfig = { network: 'TON', gasFeeSats: 20, satsPerTon: 100000 };
-    const adController = window.Adsgram ? window.Adsgram.init({ blockId: ADSGRAM_BLOCK_ID }) : null;
-
-    function setStatus(message, type = '') {
-      statusBox.textContent = message;
-      statusBox.className = `status ${type}`.trim();
-    }
-
-    function createAttemptId() {
-      if (window.crypto && typeof window.crypto.randomUUID === 'function') {
-        return window.crypto.randomUUID();
-      }
-      return `att_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
-    }
-
-    async function apiFetch(path, options = {}) {
-      if (!initData) {
-        throw new Error('Open this Mini App inside Telegram to authenticate.');
-      }
-      const headers = {
-        'X-Telegram-Init-Data': initData,
-        ...(options.headers || {}),
-      };
-      if (options.body && !headers['Content-Type']) {
-        headers['Content-Type'] = 'application/json';
-      }
-      const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+    async function api(path, method = "GET", body = null) {
+      const res = await fetch(`${API_BASE}${path}`, {
+        method,
+        headers: {
+          "Content-Type": "application/json",
+          "X-Telegram-Init-Data": initData,
+        },
+        body: body ? JSON.stringify(body) : null,
+      });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) {
-        throw new Error(data.error || `Request failed (${res.status})`);
-      }
+      if (!res.ok || data.ok === false) throw new Error(data.error || `HTTP ${res.status}`);
       return data;
     }
 
-    function renderState(payload) {
-      const state = payload.state || {};
-      currentConfig = {
-        network: payload.network || currentConfig.network,
-        gasFeeSats: payload.gasFeeSats ?? currentConfig.gasFeeSats,
-        satsPerTon: payload.satsPerTon ?? currentConfig.satsPerTon,
-      };
-      balanceSats.textContent = String(state.userSats ?? 0);
-      adsWatched.textContent = String(state.adsWatched ?? 0);
-      networkName.textContent = currentConfig.network;
-      gasFee.textContent = `${currentConfig.gasFeeSats} Sats`;
-      rateInfo.textContent = `Fee: ${currentConfig.gasFeeSats} Sats | Rate: ${currentConfig.satsPerTon} Sats / TON`;
-    }
-
-    async function loadState() {
-      const data = await apiFetch('/state', { method: 'GET' });
-      renderState(data);
-    }
-
-    async function showAdsGramRewarded() {
-      if (!adController) {
-        throw new Error('AdsGram SDK not available.');
-      }
-      await adController.show();
-      return true;
-    }
-
-    watchAdBtn.addEventListener('click', async () => {
-      watchAdBtn.disabled = true;
+    async function refreshState() {
+      clearMsg();
       try {
-        setStatus('Loading ad...');
-        const completed = await showAdsGramRewarded();
-        const attemptId = createAttemptId();
-        const data = await apiFetch('/ad-reward', {
-          method: 'POST',
-          body: JSON.stringify({ completed, attemptId }),
-        });
-        renderState(data);
-        setStatus(`Credited +${data.credited.userSats} Sats`, 'ok');
-      } catch (err) {
-        setStatus(err.message || 'Ad reward failed', 'err');
-      } finally {
-        watchAdBtn.disabled = false;
+        const d = await api("/state");
+        minWatchSec = d.minWatchSec || 10;
+        document.getElementById("balance").textContent = d.balanceSats;
+        document.getElementById("videos").textContent = d.videosWatched;
+        document.getElementById("gas").textContent = d.gasFeeSats;
+        document.getElementById("rateLine").textContent = `Rate: ${d.satsPerTon} Sats / TON`;
+        document.getElementById("splitLine").textContent =
+          `Gross: ${d.grossPerVideo} Sats | You: ${d.userRewardSats} | Bot: ${d.ownerRewardSats}`;
+        setCooldown(d.cooldownSec);
+      } catch (e) {
+        showErr(e.message || "Failed to fetch");
       }
-    });
+    }
 
-    refreshBtn.addEventListener('click', async () => {
-      refreshBtn.disabled = true;
+    document.getElementById("refreshBtn").addEventListener("click", refreshState);
+
+    document.getElementById("watchBtn").addEventListener("click", async () => {
+      clearMsg();
+      const btn = document.getElementById("watchBtn");
+      btn.disabled = true;
       try {
-        await loadState();
-        setStatus('State updated.', 'ok');
-      } catch (err) {
-        setStatus(err.message || 'Refresh failed', 'err');
-      } finally {
-        refreshBtn.disabled = false;
+        const start = await api("/video/start", "POST");
+        const vid = document.getElementById("adVideo");
+        if (VIDEO_URL) {
+          vid.src = VIDEO_URL;
+          vid.style.display = "block";
+          await vid.play().catch(() => {});
+        }
+        for (let s = minWatchSec; s > 0; s--) {
+          btn.textContent = `Watching... ${s}s`;
+          await new Promise((r) => setTimeout(r, 1000));
+        }
+        const done = await api("/video/complete", "POST", { sessionId: start.sessionId });
+        showOk(`+${done.userRewardSats} Sats added (Bot got +${done.ownerRewardSats} Sats)`);
+        document.getElementById("balance").textContent = done.balanceSats;
+        document.getElementById("videos").textContent = done.videosWatched;
+        setCooldown(done.cooldownSec);
+      } catch (e) {
+        showErr(e.message || "Video claim failed");
+        await refreshState();
       }
     });
 
-    withdrawBtn.addEventListener('click', async () => {
-      const address = document.getElementById('tonAddress').value.trim();
-      const amountSats = Number(document.getElementById('withdrawAmount').value || 0);
-      withdrawBtn.disabled = true;
+    document.getElementById("withdrawBtn").addEventListener("click", async () => {
+      clearMsg();
+      const wallet = document.getElementById("walletInput").value.trim();
+      const amountSats = Number(document.getElementById("amountInput").value);
       try {
-        setStatus('Submitting withdrawal...');
-        const data = await apiFetch('/withdraw', {
-          method: 'POST',
-          body: JSON.stringify({ address, amountSats }),
-        });
-        renderState(data);
-        setStatus(
-          `Withdraw pending (${data.withdraw.id})\nNet: ~${data.withdraw.netTon} TON`,
-          'ok'
+        const d = await api("/withdraw", "POST", { wallet, amountSats });
+        document.getElementById("balance").textContent = d.balanceSats;
+        showOk(
+          d.status === "sent"
+            ? `Sent ${d.tonAmount} TON (TX: ${d.txHash || "ok"})`
+            : `Withdraw queued: ${d.tonAmount} TON (ID: ${d.withdrawId})`
         );
-      } catch (err) {
-        setStatus(err.message || 'Withdraw failed', 'err');
-      } finally {
-        withdrawBtn.disabled = false;
+      } catch (e) {
+        showErr(e.message || "Withdraw failed");
       }
     });
 
-    userInfo.textContent = tgUser
-      ? `@${tgUser.username || tgUser.id} (${tgUser.id})`
-      : 'Telegram user context not detected';
-
-    loadState().catch((err) => setStatus(err.message, 'err'));
+    refreshState();
   </script>
 </body>
 </html>
